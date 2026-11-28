@@ -17,7 +17,9 @@ const config: NextConfig = {
   // The browser runs in the runner endpoint: keep these as real node_modules, and ship Chromium's binary with it.
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium'],
   outputFileTracingRoot: root,
-  outputFileTracingIncludes: { '/api/runner/tick': ['../../node_modules/@sparticuz/chromium/bin/**/*'] },
+  outputFileTracingIncludes: {
+    '/api/runner/tick': ['../../node_modules/@sparticuz/chromium/bin/**/*', '../../node_modules/playwright-core/**/*'],
+  },
   turbopack: { root },
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
