@@ -13,6 +13,12 @@ type RunRow = {
   trigger: string; journey_name: string; definition: unknown; base_url: string; started_at: string;
 };
 
+export function runContextOptions(proxyUrl: string, variant = process.env.ZEBEGNA_CONTEXT_VARIANT ?? 'full') {
+  const base = { proxy: { server: proxyUrl } };
+  if (variant === 'bare') return base;
+  return { ...base, viewport: { width: 1280, height: 800 }, acceptDownloads: false, serviceWorkers: 'block' as const, locale: 'en-US' };
+}
+
 const ATTEMPT_TIMEOUT_MS = 100_000;
 const STEP_TIMEOUT_MS = 15_000;
 const BUCKET = 'run-artifacts';
@@ -26,13 +32,7 @@ async function finish(admin: SupabaseClient, run: RunRow, patch: Record<string, 
 
 async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, journey: Journey, secrets: Record<string, string>, n: number) {
   const proxy = await startEgressProxy();
-  const context = await browser.newContext({
-    proxy: { server: proxy.url },
-    viewport: { width: 1280, height: 800 },
-    acceptDownloads: false,
-    serviceWorkers: 'block',
-    locale: 'en-US',
-  });
+  const context = await browser.newContext(runContextOptions(proxy.url));
   const onStep = async (e: StepEvent) => {
     let screenshot_path: string | null = null;
     if (e.screenshot) {
@@ -176,7 +176,7 @@ export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
 }
 
 /** Operator diagnostics: load one URL through the real proxy and report DNS, the proxy's verdict and the browser's result. */
-export async function probeTarget(url: string) {
+export async function probeTarget(url: string, mode = 'page', variant = 'full') {
   const { lookup } = await import('node:dns/promises');
   const out: Record<string, unknown> = { url };
   try {
@@ -190,11 +190,24 @@ export async function probeTarget(url: string) {
   try {
     browser = await (await import('./browser')).launchBrowser();
     out.browser = browser.version();
-    const context = await browser.newContext({ proxy: { server: proxy.url } });
-    const page = await context.newPage();
-    const res = await page.goto(url, { timeout: 15_000 });
-    out.status = res?.status();
-    out.title = await page.title();
+    const context = await browser.newContext(runContextOptions(proxy.url, variant));
+    if (mode === 'journey') {
+      const { DEMO_JOURNEYS, DEMO_PASSWORD } = await import('@/lib/demo');
+      const events: unknown[] = [];
+      const outcome = await runJourney({
+        context, baseUrl: url, journey: DEMO_JOURNEYS[0], secrets: { DEMO_PASSWORD },
+        onStep: (e) => void events.push({ idx: e.idx, status: e.status, ms: e.durationMs, error: e.error, url: e.url, shot: e.screenshot?.length }),
+        stepTimeoutMs: STEP_TIMEOUT_MS, totalTimeoutMs: ATTEMPT_TIMEOUT_MS,
+      });
+      out.outcome = outcome;
+      out.events = events.filter((e) => (e as { status: string }).status !== 'running');
+    } else {
+      const page = await context.newPage();
+      const res = await page.goto(url, { timeout: 15_000 });
+      out.status = res?.status();
+      out.title = await page.title();
+    }
+    out.browserConnected = browser.isConnected();
   } catch (e) {
     out.error = e instanceof Error ? e.message.slice(0, 600) : String(e);
   } finally {

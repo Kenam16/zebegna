@@ -12,10 +12,11 @@ export async function POST(request: Request) {
   if (!checkRunnerSecret(request.headers.get('authorization'))) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const probe = new URL(request.url).searchParams.get('probe');
+  const params = new URL(request.url).searchParams;
+  const probe = params.get('probe');
   if (probe) {
     const { probeTarget } = await import('@/server/run-service');
-    return Response.json(await probeTarget(probe));
+    return Response.json(await probeTarget(probe, params.get('mode') ?? 'page', params.get('variant') ?? 'full'));
   }
   const { data: scheduled, error } = await adminClient().rpc('enqueue_due_schedules');
   if (error) console.error('enqueue failed', error.message);
