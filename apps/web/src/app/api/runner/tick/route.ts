@@ -13,6 +13,13 @@ export async function POST(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   const probe = params.get('probe');
+  if (probe === 'sleep') {
+    // How long does this server really let a request run? Sleeps, then answers.
+    const ms = Math.min(Number(params.get('ms') ?? 1000), 290_000);
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, ms));
+    return Response.json({ slept: Date.now() - t0 });
+  }
   if (probe) {
     const { probeTarget } = await import('@/server/run-service');
     return Response.json(await probeTarget(probe, params.get('mode') ?? 'page', params.get('variant') ?? 'full'));
