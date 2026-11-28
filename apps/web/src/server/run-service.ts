@@ -33,7 +33,7 @@ async function finish(admin: SupabaseClient, run: RunRow, patch: Record<string, 
 async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, journey: Journey, secrets: Record<string, string>, n: number) {
   const proxy = await startEgressProxy();
   const context = await browser.newContext(runContextOptions(proxy.url));
-  const onStep = async (e: StepEvent) => {
+  const save = async (e: StepEvent) => {
     let screenshot_path: string | null = null;
     if (e.screenshot) {
       const path = `${run.org_id}/${run.id}/${String(e.idx).padStart(3, '0')}-try${n}.jpg`;
@@ -45,12 +45,18 @@ async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, jou
       status: e.status, duration_ms: e.durationMs ?? null, error: e.error ?? null, url: e.url ?? null, screenshot_path,
     });
   };
+  // Saving happens alongside the browser instead of blocking it; writes stay in order and finish before the result.
+  let saving = Promise.resolve();
+  const onStep = (e: StepEvent) => {
+    saving = saving.then(() => save(e)).catch((err) => console.error('saving a step failed', err instanceof Error ? err.message : err));
+  };
   const isCancelled = async () => {
     const { data } = await admin.from('runs').select('status').eq('id', run.id).single();
     return data?.status === 'cancelled';
   };
   try {
     const outcome = await runJourney({ context, baseUrl: run.base_url, journey, secrets, onStep, isCancelled, stepTimeoutMs: STEP_TIMEOUT_MS, totalTimeoutMs: ATTEMPT_TIMEOUT_MS, blockedLog: proxy.blocked });
+    await saving;
     return { outcome, blocked: proxy.blocked.length };
   } finally {
     await context.close().catch(() => {});
@@ -196,6 +202,28 @@ export async function probeTarget(url: string, mode = 'page', variant = 'full') 
   try {
     browser = await (await import('./browser')).launchBrowser();
     out.browser = browser.version();
+    if (mode === 'retry') {
+      // Two full attempts of the planted-bug journey with cleanup in between, timing every stage.
+      const { DEMO_JOURNEYS } = await import('@/lib/demo');
+      const t0 = Date.now();
+      const log: string[] = [];
+      const mark = (m: string) => log.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+      out.log = log;
+      for (const n of [1, 2]) {
+        const px = await startEgressProxy();
+        mark(`attempt ${n}: proxy up`);
+        const ctx = await browser.newContext(runContextOptions(px.url, variant));
+        mark('context up');
+        const o = await runJourney({ context: ctx, baseUrl: url, journey: DEMO_JOURNEYS[2], onStep: () => {}, stepTimeoutMs: 5000 });
+        mark(`run ${o.status}`);
+        await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 15000))]);
+        mark('context closed (or 15 s passed)');
+        await Promise.race([px.close(), new Promise((r) => setTimeout(r, 15000))]);
+        mark('proxy closed (or 15 s passed)');
+      }
+      out.browserConnected = browser.isConnected();
+      return out;
+    }
     const context = await browser.newContext(runContextOptions(proxy.url, variant));
     if (mode === 'journey') {
       const { DEMO_JOURNEYS, DEMO_PASSWORD } = await import('@/lib/demo');
