@@ -10,7 +10,7 @@ import { encryptSecret } from '@zebegna/runner';
 import { DEMO_JOURNEYS, DEMO_PASSWORD } from '@/lib/demo';
 import { errorKey, siteOrigin, supabaseServer } from '@/lib/supabase';
 import { adminClient, runnerConfigured } from '@/server/admin';
-import { wakeRunner } from '@/server/run-service';
+import { wakeRunner } from '@/server/wake';
 import { verifyOwnership } from '@/server/verify-domain';
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();

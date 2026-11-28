@@ -5,8 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Journey, secretsUsed } from '@zebegna/journey-schema';
 import { decryptSecret, runJourney, startEgressProxy, type RunOutcome, type StepEvent } from '@zebegna/runner';
 import { adminClient } from './admin';
-import { launchBrowser } from './browser';
 import { sendRunAlert } from './mail';
+import { siteUrl } from './wake';
 
 type RunRow = {
   id: string; org_id: string; project_id: string; journey_id: string; environment_id: string; schedule_id: string | null;
@@ -17,9 +17,6 @@ const ATTEMPT_TIMEOUT_MS = 100_000;
 const STEP_TIMEOUT_MS = 15_000;
 const BUCKET = 'run-artifacts';
 
-function siteUrl() {
-  return (process.env.NEXT_PUBLIC_SITE_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')).replace(/\/$/, '');
-}
 
 async function finish(admin: SupabaseClient, run: RunRow, patch: Record<string, unknown>) {
   // `status = running` guard: a run a user cancelled stays cancelled.
@@ -146,7 +143,7 @@ export async function processQueue(budgetMs = 60_000) {
   const started = Date.now();
   const worker = randomUUID();
   let browser: Browser | undefined;
-  const getBrowser = async () => (browser ??= await launchBrowser());
+  const getBrowser = async () => (browser ??= await (await import('./browser')).launchBrowser());
   await admin.rpc('reap_stuck_runs');
   try {
     while (Date.now() - started < budgetMs) {
@@ -168,15 +165,4 @@ export async function processQueue(budgetMs = 60_000) {
     await browser?.close().catch(() => {});
   }
   await cleanupOldScreenshots(admin).catch(() => {});
-}
-
-/** Wakes the runner endpoint. Used right after a manual run is queued. */
-export async function wakeRunner() {
-  const secret = process.env.RUNNER_SECRET;
-  if (!secret) return;
-  try {
-    await fetch(`${siteUrl()}/api/runner/tick`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(10_000) });
-  } catch (e) {
-    console.error('could not wake runner', e instanceof Error ? e.message : e);
-  }
 }
