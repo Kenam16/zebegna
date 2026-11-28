@@ -48,7 +48,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
 
   return (
     <>
-      <LiveRefresh active={active} />
+      <LiveRefresh active={active} runId={run.id} queued={run.status === 'queued'} />
       <Link href={`/app/journeys/${run.journey_id}`} className="back">← {run.journey_name}</Link>
       <div className="run-head">
         <div className="page-head">

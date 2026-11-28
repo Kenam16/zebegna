@@ -9,7 +9,6 @@ import { encryptSecret } from '@zebegna/runner';
 import { DEMO_JOURNEYS, DEMO_PASSWORD } from '@/lib/demo';
 import { errorKey, siteOrigin, supabaseServer } from '@/lib/supabase';
 import { adminClient, runnerConfigured } from '@/server/admin';
-import { wakeRunner } from '@/server/wake';
 import { verifyOwnership } from '@/server/verify-domain';
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
@@ -71,8 +70,6 @@ export async function runNow(fd: FormData) {
   const supabase = await supabaseServer();
   const { data, error } = await supabase.rpc('queue_run', { p_journey: journeyId, p_environment: envId });
   if (error || !data) redirect(`/app/journeys/${journeyId}?m=${codeKey(error)}`);
-  // Wait for the runner to accept (it answers in well under a second), so a run never sits unnoticed.
-  await wakeRunner();
   redirect(`/app/runs/${data as string}`);
 }
 

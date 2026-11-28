@@ -34,7 +34,7 @@ begin
       url := target,
       headers := jsonb_build_object('Authorization', 'Bearer ' || secret, 'Content-Type', 'application/json'),
       body := '{}'::jsonb,
-      timeout_milliseconds := 10000
+      timeout_milliseconds := 290000
     );
   end $fn$;
   revoke execute on function zebegna_meta.tick() from public;

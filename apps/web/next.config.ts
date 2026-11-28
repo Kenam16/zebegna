@@ -19,6 +19,7 @@ const config: NextConfig = {
   outputFileTracingRoot: root,
   outputFileTracingIncludes: {
     '/api/runner/tick': ['../../node_modules/@sparticuz/chromium/bin/**/*', '../../node_modules/playwright-core/**/*'],
+    '/api/runs/[id]/drive': ['../../node_modules/@sparticuz/chromium/bin/**/*', '../../node_modules/playwright-core/**/*'],
   },
   turbopack: { root },
   async headers() {
