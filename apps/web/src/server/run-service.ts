@@ -165,7 +165,7 @@ export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
         const msg = e instanceof Error ? e.message.slice(0, 500) : String(e);
         console.error('run crashed', run.id, msg);
         report.runs.push({ id: run.id, ok: false, error: msg });
-        await finish(admin, run, { status: 'error', error: 'Zebegna’s runner had a problem with this run. It wasn’t your website’s fault. Try again.' });
+        await finish(admin, run, { status: 'error', error: `Zebegna’s runner had a problem with this run (not your website’s fault): ${msg}` });
       }
     }
   } finally {
@@ -173,4 +173,34 @@ export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
   }
   await cleanupOldScreenshots(admin).catch(() => {});
   return report;
+}
+
+/** Operator diagnostics: load one URL through the real proxy and report DNS, the proxy's verdict and the browser's result. */
+export async function probeTarget(url: string) {
+  const { lookup } = await import('node:dns/promises');
+  const out: Record<string, unknown> = { url };
+  try {
+    out.dns = (await lookup(new URL(url).hostname, { all: true, verbatim: true })).map((a) => a.address);
+  } catch (e) {
+    out.dns = `failed: ${e instanceof Error ? e.message : e}`;
+  }
+  const proxy = await startEgressProxy();
+  out.proxy = proxy.url;
+  let browser: Browser | undefined;
+  try {
+    browser = await (await import('./browser')).launchBrowser();
+    out.browser = browser.version();
+    const context = await browser.newContext({ proxy: { server: proxy.url } });
+    const page = await context.newPage();
+    const res = await page.goto(url, { timeout: 15_000 });
+    out.status = res?.status();
+    out.title = await page.title();
+  } catch (e) {
+    out.error = e instanceof Error ? e.message.slice(0, 600) : String(e);
+  } finally {
+    out.blocked = proxy.blocked;
+    await browser?.close().catch(() => {});
+    await proxy.close();
+  }
+  return out;
 }

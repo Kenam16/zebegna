@@ -86,7 +86,9 @@ export function cleanError(err: unknown, step: Step, timeoutMs: number, secrets:
     msg = `The address never contained "${step.contains}" within ${Math.round(timeoutMs / 1000)} seconds.`;
   } else if (isTimeout) {
     msg = `The page didn't respond within ${Math.round(timeoutMs / 1000)} seconds.`;
-  } else if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED|403 Forbidden/.test(msg)) {
+  } else if (/ERR_PROXY_CONNECTION_FAILED/.test(msg)) {
+    msg = 'Zebegna’s safety proxy could not be reached. This is a problem on Zebegna’s side, not your website’s.';
+  } else if (/ERR_TUNNEL_CONNECTION_FAILED|403 Forbidden/.test(msg)) {
     msg = 'Blocked: this address points to a private or reserved network, which Zebegna never visits.';
   } else if (/ERR_NAME_NOT_RESOLVED/.test(msg)) {
     msg = 'This website address could not be found (DNS lookup failed).';

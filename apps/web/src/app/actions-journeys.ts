@@ -2,7 +2,6 @@
 // Journeys, runs, secrets, domains, schedules and the demo shop. Same rules as actions.ts:
 // validate first, then let row-level security decide. The service role is used only where a user
 // can't be trusted to write the value (verified_at) or for the demo shop's own domain.
-import { after } from 'next/server';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { Journey } from '@zebegna/journey-schema';
@@ -72,7 +71,8 @@ export async function runNow(fd: FormData) {
   const supabase = await supabaseServer();
   const { data, error } = await supabase.rpc('queue_run', { p_journey: journeyId, p_environment: envId });
   if (error || !data) redirect(`/app/journeys/${journeyId}?m=${codeKey(error)}`);
-  after(() => wakeRunner());
+  // Wait for the runner to accept (it answers in well under a second), so a run never sits unnoticed.
+  await wakeRunner();
   redirect(`/app/runs/${data as string}`);
 }
 
