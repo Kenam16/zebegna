@@ -1,0 +1,23 @@
+{
+  "name": "zebegna",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @zebegna/web",
+    "build": "npm run build -w @zebegna/web",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/net-guard && tsc -p packages/journey-schema && npm run typecheck -w @zebegna/web",
+    "db:migrate": "node scripts/migrate.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "@types/node": "26.6.6",
+    "postgres": "4.1.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  },
+  "type": "module"
+}
