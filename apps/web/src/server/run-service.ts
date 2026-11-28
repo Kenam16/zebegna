@@ -138,7 +138,10 @@ async function cleanupOldScreenshots(admin: SupabaseClient) {
 }
 
 /** Claims and runs queued work until the queue is empty or there isn't time for another run. */
-export async function processQueue(budgetMs = 60_000) {
+export type QueueReport = { runs: Array<{ id: string; ok: boolean; error?: string }>; errors: string[] };
+
+export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
+  const report: QueueReport = { runs: [], errors: [] };
   const admin = adminClient();
   const started = Date.now();
   const worker = randomUUID();
@@ -150,14 +153,18 @@ export async function processQueue(budgetMs = 60_000) {
       const { data, error } = await admin.rpc('claim_next_run', { p_worker: worker });
       if (error) {
         console.error('claim failed', error.message);
+        report.errors.push(`claim: ${error.message}`);
         break;
       }
       const run = (data as RunRow[] | null)?.[0];
       if (!run) break;
       try {
         await executeRun(admin, getBrowser, run);
+        report.runs.push({ id: run.id, ok: true });
       } catch (e) {
-        console.error('run crashed', run.id, e instanceof Error ? e.message : e);
+        const msg = e instanceof Error ? e.message.slice(0, 500) : String(e);
+        console.error('run crashed', run.id, msg);
+        report.runs.push({ id: run.id, ok: false, error: msg });
         await finish(admin, run, { status: 'error', error: 'Zebegna’s runner had a problem with this run. It wasn’t your website’s fault. Try again.' });
       }
     }
@@ -165,4 +172,5 @@ export async function processQueue(budgetMs = 60_000) {
     await browser?.close().catch(() => {});
   }
   await cleanupOldScreenshots(admin).catch(() => {});
+  return report;
 }

@@ -14,6 +14,12 @@ export async function POST(request: Request) {
   }
   const { data: scheduled, error } = await adminClient().rpc('enqueue_due_schedules');
   if (error) console.error('enqueue failed', error.message);
+  // ?wait=1 runs the queue now and reports what happened (for operators; still needs the runner password).
+  if (new URL(request.url).searchParams.get('wait') === '1') {
+    const { processQueue } = await import('@/server/run-service');
+    const report = await processQueue(60_000);
+    return Response.json({ scheduled: scheduled ?? 0, enqueueError: error?.message ?? null, ...report });
+  }
   after(async () => {
     const { processQueue } = await import('@/server/run-service');
     await processQueue(60_000);
