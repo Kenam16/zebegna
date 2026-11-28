@@ -50,7 +50,7 @@ async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, jou
     return data?.status === 'cancelled';
   };
   try {
-    const outcome = await runJourney({ context, baseUrl: run.base_url, journey, secrets, onStep, isCancelled, stepTimeoutMs: STEP_TIMEOUT_MS, totalTimeoutMs: ATTEMPT_TIMEOUT_MS });
+    const outcome = await runJourney({ context, baseUrl: run.base_url, journey, secrets, onStep, isCancelled, stepTimeoutMs: STEP_TIMEOUT_MS, totalTimeoutMs: ATTEMPT_TIMEOUT_MS, blockedLog: proxy.blocked });
     return { outcome, blocked: proxy.blocked.length };
   } finally {
     await context.close().catch(() => {});
@@ -80,14 +80,13 @@ async function executeRun(admin: SupabaseClient, getBrowser: () => Promise<Brows
     }
   }
 
-  const browser = await getBrowser();
-  const first = await attempt(admin, browser, run, journey, secrets, 1);
+  const first = await attempt(admin, await getBrowser(), run, journey, secrets, 1);
   let outcome: RunOutcome = first.outcome;
   let flaky = false;
   let note: string | undefined;
   if (outcome.status === 'failed') {
     // One automatic retry tells a real break from a flaky one.
-    const second = await attempt(admin, browser, run, journey, secrets, 2);
+    const second = await attempt(admin, await getBrowser(), run, journey, secrets, 2);
     if (second.outcome.status === 'passed') {
       flaky = true;
       note = `Passed on the second try. The first try failed: ${first.outcome.error}`;
@@ -146,7 +145,14 @@ export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
   const started = Date.now();
   const worker = randomUUID();
   let browser: Browser | undefined;
-  const getBrowser = async () => (browser ??= await (await import('./browser')).launchBrowser());
+  // A crashed browser is replaced, so one bad page can't break the retry or the next run.
+  const getBrowser = async () => {
+    if (!browser?.isConnected()) {
+      await browser?.close().catch(() => {});
+      browser = await (await import('./browser')).launchBrowser();
+    }
+    return browser;
+  };
   await admin.rpc('reap_stuck_runs');
   try {
     while (Date.now() - started < budgetMs) {

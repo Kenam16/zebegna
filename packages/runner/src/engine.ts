@@ -25,6 +25,8 @@ export type RunOptions = {
   isCancelled?: () => Promise<boolean>;
   stepTimeoutMs?: number;
   totalTimeoutMs?: number;
+  /** The egress proxy's log of refused hosts, so a refusal can be explained precisely. */
+  blockedLog?: Array<{ host: string; reason: string }>;
 };
 
 export function describeLocator(l: Locator): string {
@@ -74,7 +76,7 @@ function resolveLocator(page: Page, l: Locator, first = true): PwLocator {
 class StepFailure extends Error {}
 
 /** Turns Playwright's long technical errors into one plain sentence, with secret values masked. */
-export function cleanError(err: unknown, step: Step, timeoutMs: number, secrets: string[]): string {
+export function cleanError(err: unknown, step: Step, timeoutMs: number, secrets: string[], blockedLog: Array<{ host: string; reason: string }> = []): string {
   let msg = err instanceof Error ? err.message : String(err);
   msg = msg.replace(/\u001b\[[0-9;]*m/g, '');
   const isTimeout = (err instanceof Error && err.name === 'TimeoutError') || /Timeout \d+ms exceeded/.test(msg);
@@ -89,7 +91,10 @@ export function cleanError(err: unknown, step: Step, timeoutMs: number, secrets:
   } else if (/ERR_PROXY_CONNECTION_FAILED/.test(msg)) {
     msg = 'Zebegna’s safety proxy could not be reached. This is a problem on Zebegna’s side, not your website’s.';
   } else if (/ERR_TUNNEL_CONNECTION_FAILED|403 Forbidden/.test(msg)) {
-    msg = 'Blocked: this address points to a private or reserved network, which Zebegna never visits.';
+    const last = blockedLog[blockedLog.length - 1];
+    if (last?.reason === 'could not resolve host') msg = `The website address ${last.host} could not be found (DNS lookup failed). Check it for typos.`;
+    else if (last?.reason.startsWith('port')) msg = `Blocked: ${last.host} uses a ${last.reason}. Only ports 80 and 443 can be tested.`;
+    else msg = `Blocked: ${last?.host ?? 'this address'} points to a private or reserved network, which Zebegna never visits.`;
   } else if (/ERR_NAME_NOT_RESOLVED/.test(msg)) {
     msg = 'This website address could not be found (DNS lookup failed).';
   } else if (/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/.test(msg)) {
@@ -191,7 +196,7 @@ export async function runJourney(o: RunOptions): Promise<RunOutcome> {
       await perform(page, step, o.baseUrl, secrets, timeout);
       await o.onStep({ idx: i, step, label, status: 'passed', durationMs: Date.now() - t0, url: page.url(), screenshot: await snap(page) });
     } catch (err) {
-      const error = cleanError(err, step, timeout, secretValues);
+      const error = cleanError(err, step, timeout, secretValues, o.blockedLog);
       await o.onStep({ idx: i, step, label, status: 'failed', durationMs: Date.now() - t0, url: page.url(), error, screenshot: await snap(page) });
       await skipRest(i + 1);
       const status: RunStatus = Date.now() >= deadline ? 'timed_out' : 'failed';

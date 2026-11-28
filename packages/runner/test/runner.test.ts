@@ -107,7 +107,7 @@ describe('engine (real Chrome)', () => {
     const context = await browser!.newContext({ proxy: { server: proxy.url } });
     const events: StepEvent[] = [];
     try {
-      const outcome = await runJourney({ context, baseUrl: siteUrl, journey, secrets, onStep: (e) => void events.push(e), stepTimeoutMs: 3000 });
+      const outcome = await runJourney({ context, baseUrl: siteUrl, journey, secrets, onStep: (e) => void events.push(e), stepTimeoutMs: 3000, blockedLog: proxy.blocked });
       return { outcome, events, blocked: proxy.blocked };
     } finally {
       await context.close();
@@ -154,6 +154,22 @@ describe('engine (real Chrome)', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.error).toMatch(/Blocked|private|refused/i);
     expect(blocked.length).toBeGreaterThan(0);
+  });
+});
+
+describe('explaining refusals', () => {
+  it('says "not found" for a misspelled address instead of "private network"', async ({ skip }) => {
+    if (!browser) skip();
+    const proxy = await startEgressProxy();
+    const context = await browser!.newContext({ proxy: { server: proxy.url } });
+    try {
+      const j = Journey.parse({ ...LOGIN, steps: [{ id: 'a', kind: 'goto', path: '/' }] });
+      const outcome = await runJourney({ context, baseUrl: 'https://zebegna.invalid', journey: j, onStep: () => {}, blockedLog: proxy.blocked });
+      expect(outcome.error).toContain('zebegna.invalid could not be found');
+    } finally {
+      await context.close();
+      await proxy.close();
+    }
   });
 });
 
