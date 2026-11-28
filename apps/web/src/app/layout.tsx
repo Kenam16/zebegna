@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { getLocale } from '@/lib/i18n';
 import './globals.css';
+import './product.css';
 
 export const metadata: Metadata = {
   title: { default: 'Zebegna', template: '%s · Zebegna' },

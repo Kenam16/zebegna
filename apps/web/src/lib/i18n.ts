@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers';
 import { REASON_TEXT, type Reason } from '@zebegna/net-guard';
+import { MORE } from './i18n-more';
 
 export const LOCALES = ['en', 'am', 'om'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -17,7 +18,7 @@ export async function getLocale(): Promise<Locale> {
   return 'en';
 }
 
-const en = {
+const enBase = {
   brandTagline: 'Watches the journeys on your website, so your customers never meet a broken one.',
   heroLine: 'Record a journey once. Zebegna walks it in a real browser, on a schedule, and tells you the moment a step breaks.',
   signIn: 'Sign in',
@@ -69,9 +70,14 @@ const en = {
     confirm_mismatch: 'The name you typed doesn’t match, so nothing was deleted.',
   },
 };
-export type Dict = typeof en;
+type BaseDict = typeof enBase;
+function merge(base: BaseDict, more: (typeof MORE)['en']) {
+  return { ...base, ...more, errors: { ...base.errors, ...more.errors }, notices: { ...base.notices, ...more.notices } };
+}
+const en = merge(enBase, MORE.en);
+export type Dict = ReturnType<typeof merge>;
 
-const am: Dict = {
+const amBase: BaseDict = {
   brandTagline: 'ደንበኞችዎ የተበላሸ ገጽ እንዳይገጥማቸው ዘበኛ በድረ-ገጽዎ ላይ ያሉትን ጉዞዎች ይጠብቃል።',
   heroLine: 'ጉዞን አንድ ጊዜ ይመዝግቡ። ዘበኛ በእውነተኛ አሳሽ በየጊዜው ይጓዘዋል፤ አንድ እርምጃ በተበላሸበት ቅጽበት ያሳውቅዎታል።',
   signIn: 'ግባ',
@@ -124,7 +130,7 @@ const am: Dict = {
   },
 };
 
-const om: Dict = {
+const omBase: BaseDict = {
   brandTagline: 'Zebegna imala marsariitii keessan irratti jiru ni eega, akka maamiltoonni keessan fuula cabe hin arganneef.',
   heroLine: 'Imala al tokko galmeessaa. Zebegna browser dhugaa keessatti yeroo yeroon ni deema, tarkaanfiin tokko yeroo cabu battalumatti isin beeksisa.',
   signIn: 'Seeni',
@@ -177,7 +183,10 @@ const om: Dict = {
   },
 };
 
-export const DICTS: Record<Locale, Dict> = { en, am, om };
+export const DICTS: Record<Locale, Dict> = { en, am: merge(amBase, MORE.am), om: merge(omBase, MORE.om) };
+
+/** Fills {placeholders} in a dictionary string. */
+export const fmt = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 
 export async function getT() {
   const locale = await getLocale();

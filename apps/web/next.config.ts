@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 import { join } from 'node:path';
 
+const root = join(__dirname, '../..');
+
 const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -11,8 +13,12 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
-  transpilePackages: ['@zebegna/net-guard', '@zebegna/journey-schema'],
-  turbopack: { root: join(__dirname, '../..') },
+  transpilePackages: ['@zebegna/net-guard', '@zebegna/journey-schema', '@zebegna/runner'],
+  // The browser runs in the runner endpoint: keep these as real node_modules, and ship Chromium's binary with it.
+  serverExternalPackages: ['playwright-core', '@sparticuz/chromium'],
+  outputFileTracingRoot: root,
+  outputFileTracingIncludes: { '/api/runner/tick': ['../../node_modules/@sparticuz/chromium/bin/**/*'] },
+  turbopack: { root },
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },

@@ -1,45 +1,16 @@
-// Row-level security tests. They run the real migration on a real Postgres (PGlite, in-process)
-// with a small stand-in for Supabase's auth schema, then act as different users.
-import { PGlite } from '@electric-sql/pglite';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+// Row-level security tests for accounts, projects, environments and domains.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { makeDb } from './harness';
 
-const MIGRATIONS = join(__dirname, '../../supabase/migrations');
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 
-const AUTH_STUB = `
-create role anon nologin;
-create role authenticated nologin;
-create schema auth;
-create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}');
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-grant usage on schema auth to anon, authenticated;
-grant usage on schema public to anon;
-`;
-
-let db: PGlite;
-
-async function as<T>(user: string | null, fn: () => Promise<T>): Promise<T> {
-  await db.exec(`set role ${user ? 'authenticated' : 'anon'}`);
-  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ?? '']);
-  try {
-    return await fn();
-  } finally {
-    await db.exec('reset role');
-    await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
-  }
-}
-const rows = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows as any[];
+let rows: Awaited<ReturnType<typeof makeDb>>['rows'];
+let as: Awaited<ReturnType<typeof makeDb>>['as'];
 
 beforeAll(async () => {
-  db = new PGlite();
-  await db.exec(AUTH_STUB);
-  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) {
-    await db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'));
-  }
-  await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'kena@example.com', '{"display_name":"Kena"}'), ($2, 'bekele@example.com', '{}')`, [A, B]);
+  ({ rows, as } = await makeDb());
+  await rows(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'kena@example.com', '{"display_name":"Kena"}'), ($2, 'bekele@example.com', '{}')`, [A, B]);
 });
 
 describe('sign-up', () => {

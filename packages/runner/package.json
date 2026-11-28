@@ -1,0 +1,11 @@
+{
+  "name": "@zebegna/runner",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@zebegna/journey-schema": "*",
+    "@zebegna/net-guard": "*",
+    "playwright-core": "1.65.1"
+  }
+}
