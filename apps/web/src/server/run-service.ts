@@ -30,7 +30,12 @@ async function finish(admin: SupabaseClient, run: RunRow, patch: Record<string, 
     .eq('id', run.id).eq('status', 'running');
 }
 
-async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, journey: Journey, secrets: Record<string, string>, n: number) {
+/**
+ * One try of a journey, in its own fresh browser. Serverless Chromium runs as a single process and
+ * shuts down when its last page closes, so a browser is never reused between tries.
+ */
+async function attempt(admin: SupabaseClient, run: RunRow, journey: Journey, secrets: Record<string, string>, n: number) {
+  const browser = await (await import('./browser')).launchBrowser();
   const proxy = await startEgressProxy();
   const context = await browser.newContext(runContextOptions(proxy.url));
   const save = async (e: StepEvent) => {
@@ -60,11 +65,12 @@ async function attempt(admin: SupabaseClient, browser: Browser, run: RunRow, jou
     return { outcome, blocked: proxy.blocked.length };
   } finally {
     await context.close().catch(() => {});
+    await browser.close().catch(() => {});
     await proxy.close();
   }
 }
 
-async function executeRun(admin: SupabaseClient, getBrowser: () => Promise<Browser>, run: RunRow) {
+async function executeRun(admin: SupabaseClient, run: RunRow) {
   const parsed = Journey.safeParse(run.definition);
   if (!parsed.success) {
     await finish(admin, run, { status: 'error', error: 'This journey is not valid any more. Open it in the builder and save it again.' });
@@ -86,13 +92,13 @@ async function executeRun(admin: SupabaseClient, getBrowser: () => Promise<Brows
     }
   }
 
-  const first = await attempt(admin, await getBrowser(), run, journey, secrets, 1);
+  const first = await attempt(admin, run, journey, secrets, 1);
   let outcome: RunOutcome = first.outcome;
   let flaky = false;
   let note: string | undefined;
   if (outcome.status === 'failed') {
     // One automatic retry tells a real break from a flaky one.
-    const second = await attempt(admin, await getBrowser(), run, journey, secrets, 2);
+    const second = await attempt(admin, run, journey, secrets, 2);
     if (second.outcome.status === 'passed') {
       flaky = true;
       note = `Passed on the second try. The first try failed: ${first.outcome.error}`;
@@ -150,38 +156,25 @@ export async function processQueue(budgetMs = 60_000): Promise<QueueReport> {
   const admin = adminClient();
   const started = Date.now();
   const worker = randomUUID();
-  let browser: Browser | undefined;
-  // A crashed browser is replaced, so one bad page can't break the retry or the next run.
-  const getBrowser = async () => {
-    if (!browser?.isConnected()) {
-      await browser?.close().catch(() => {});
-      browser = await (await import('./browser')).launchBrowser();
-    }
-    return browser;
-  };
   await admin.rpc('reap_stuck_runs');
-  try {
-    while (Date.now() - started < budgetMs) {
-      const { data, error } = await admin.rpc('claim_next_run', { p_worker: worker });
-      if (error) {
-        console.error('claim failed', error.message);
-        report.errors.push(`claim: ${error.message}`);
-        break;
-      }
-      const run = (data as RunRow[] | null)?.[0];
-      if (!run) break;
-      try {
-        await executeRun(admin, getBrowser, run);
-        report.runs.push({ id: run.id, ok: true });
-      } catch (e) {
-        const msg = e instanceof Error ? e.message.slice(0, 500) : String(e);
-        console.error('run crashed', run.id, msg);
-        report.runs.push({ id: run.id, ok: false, error: msg });
-        await finish(admin, run, { status: 'error', error: `Zebegna’s runner had a problem with this run (not your website’s fault): ${msg}` });
-      }
+  while (Date.now() - started < budgetMs) {
+    const { data, error } = await admin.rpc('claim_next_run', { p_worker: worker });
+    if (error) {
+      console.error('claim failed', error.message);
+      report.errors.push(`claim: ${error.message}`);
+      break;
     }
-  } finally {
-    await browser?.close().catch(() => {});
+    const run = (data as RunRow[] | null)?.[0];
+    if (!run) break;
+    try {
+      await executeRun(admin, run);
+      report.runs.push({ id: run.id, ok: true });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message.slice(0, 500) : String(e);
+      console.error('run crashed', run.id, msg);
+      report.runs.push({ id: run.id, ok: false, error: msg });
+      await finish(admin, run, { status: 'error', error: `Zebegna’s runner had a problem with this run (not your website’s fault): ${msg}` });
+    }
   }
   await cleanupOldScreenshots(admin).catch(() => {});
   return report;
